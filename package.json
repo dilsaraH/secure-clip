@@ -18,6 +18,14 @@
       {
         "command": "secure-clip.secureCopy",
         "title": "Secure Clip: Secure Copy"
+      },
+      {
+        "command": "secure-clip.secureCopy",
+        "title": "Secure Copy (Mask Secrets)"
+      },
+      {
+        "command": "secure-clip.showDashboard",
+        "title": "Secure Clip: Open Vault Dashboard"
       }
     ],
     "keybindings": [

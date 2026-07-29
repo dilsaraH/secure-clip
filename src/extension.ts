@@ -13,9 +13,9 @@ const secretPatterns = [
     { name: 'Slack Token', regex: /xox[baprs]-[0-9]{10,13}-[0-9]{10,13}-[a-zA-Z0-9]{24,34}/g },
     { name: 'Stripe API Key', regex: /(sk_live|sk_test)_[0-9a-zA-Z]{24}/g },
     { name: 'RSA Private Key', regex: /-----BEGIN RSA PRIVATE KEY-----[\s\S]*?-----END RSA PRIVATE KEY-----/g },
-    // UPGRADED: Generic Secret (Now handles prefixes like 'deepseek_' and quotes around the key name)
+    // UPGRADED: Generic Secret
     { name: 'Generic Secret', regex: /["']?[a-zA-Z0-9_]*(?:password|secret|api_key|access_token|token)[a-zA-Z0-9_]*["']?\s*[:=]\s*["']([^"']+)["']/gi },
-	// NEW: Standard 'sk-' tokens (OpenAI, DeepSeek, Stripe, etc.)
+    // NEW: Standard 'sk-' tokens
     { name: 'Service Token (SK)', regex: /\bsk-[a-zA-Z0-9]{20,48}\b/g }
 ];
 
@@ -25,13 +25,11 @@ function calculateShannonEntropy(str: string): number {
     const len = str.length;
     const frequencies: Record<string, number> = {};
 
-    // Count character frequencies
     for (let i = 0; i < len; i++) {
         const char = str[i];
         frequencies[char] = (frequencies[char] || 0) + 1;
     }
 
-    // Calculate entropy
     for (const char in frequencies) {
         const probability = frequencies[char] / len;
         entropy -= probability * Math.log2(probability);
@@ -39,6 +37,13 @@ function calculateShannonEntropy(str: string): number {
     return entropy;
 }
 
+// Security function to partially mask the secret for the dashboard UI
+function maskSecretForDisplay(secret: string): string {
+    if (secret.length <= 4) return '****';
+    return `${secret.substring(0, 2)}...${secret.substring(secret.length - 2)}`;
+}
+
+// --- MAIN ACTIVATION FUNCTION ---
 export function activate(context: vscode.ExtensionContext) {
     console.log('Secure Clip: Two-Way Vault & Entropy Engine are active!');
 
@@ -69,30 +74,26 @@ export function activate(context: vscode.ExtensionContext) {
         }
 
         // Phase 2: Heuristic Scan using Shannon Entropy
-        // Look for any string literal inside quotes that is between 16 and 64 characters long
         const stringLiteralRegex = /["']([a-zA-Z0-9+/=_\-]{16,64})["']/g;
         
         maskedText = maskedText.replace(stringLiteralRegex, (fullMatch, innerString) => {
             const entropy = calculateShannonEntropy(innerString);
             
-            // If entropy is unusually high (e.g., > 4.3), it's likely a cryptographic key
             if (entropy > 4.3) {
                 vaultCounter++;
                 const vaultId = `🔒[VAULT_HIGH_ENTROPY_SECRET_${vaultCounter}]`;
-                // Keep the quotes, mask the inside
                 const replacement = fullMatch[0] + vaultId + fullMatch[fullMatch.length - 1]; 
                 secretVault.set(vaultId, innerString);
                 secretsFound++;
                 return replacement;
             }
-            return fullMatch; // Return unchanged if entropy is low
+            return fullMatch; 
         });
 
-        // Write the safe code to the clipboard
         await vscode.env.clipboard.writeText(maskedText);
         
         if (secretsFound > 0) {
-            vscode.window.showInformationMessage(`Secure Clip: Copied securely! Masked ${secretsFound} secrets (including high-entropy strings).`);
+            vscode.window.showInformationMessage(`Secure Clip: Copied securely! Masked ${secretsFound} secrets.`);
         } else {
             vscode.window.showInformationMessage(`Secure Clip: Copied (No secrets found).`);
         }
@@ -130,7 +131,158 @@ export function activate(context: vscode.ExtensionContext) {
         }
     });
 
-    context.subscriptions.push(secureCopyCommand, pasteMonitor);
+    // 3. DASHBOARD: Open the Webview UI
+    let dashboardDisposable = vscode.commands.registerCommand('secure-clip.showDashboard', () => {
+        const panel = vscode.window.createWebviewPanel(
+            'dlpDashboard',
+            'Secure Clip - Active Vault',
+            vscode.ViewColumn.One,
+            {
+                enableScripts: true,
+                retainContextWhenHidden: true
+            }
+        );
+
+        panel.webview.html = getWebviewContent();
+
+        panel.webview.onDidReceiveMessage(
+            message => {
+                switch (message.command) {
+                    case 'requestVaultData':
+                        const vaultEntries = Array.from(secretVault.entries()).map(([id, secret]) => ({
+                            id, 
+                            secret: maskSecretForDisplay(secret)
+                        }));
+                        
+                        panel.webview.postMessage({ command: 'loadVaultData', data: vaultEntries });
+                        return;
+
+                    //Listen for the clear command from the UI
+                    case 'clearVault':
+                        secretVault.clear(); // Empty the Map
+                        vaultCounter = 0;    // Reset the ID counter
+                        vscode.window.showInformationMessage('Secure Clip: Vault successfully cleared!');
+                        
+                        // Send empty data back to the webview to update the table instantly
+                        panel.webview.postMessage({ command: 'loadVaultData', data: [] });
+                        return;
+                }
+            },
+            undefined,
+            context.subscriptions
+        );
+    });
+
+    // Push all three commands to subscriptions
+    context.subscriptions.push(secureCopyCommand, pasteMonitor, dashboardDisposable);
 }
 
 export function deactivate() {}
+
+// --- WEBVIEW HTML CONTENT ---
+function getWebviewContent() {
+    return `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>DLP Vault Dashboard</title>
+        <style>
+            body {
+                font-family: var(--vscode-font-family);
+                color: var(--vscode-editor-foreground);
+                background-color: var(--vscode-editor-background);
+                padding: 20px;
+            }
+            h1 { color: var(--vscode-textLink-foreground); }
+            
+            /* Style the button to look like native VS Code buttons */
+            .btn-clear {
+                background-color: var(--vscode-button-background);
+                color: var(--vscode-button-foreground);
+                border: none;
+                padding: 8px 14px;
+                cursor: pointer;
+                font-size: 14px;
+                margin-top: 10px;
+                margin-bottom: 20px;
+                border-radius: 2px;
+            }
+            .btn-clear:hover {
+                background-color: var(--vscode-button-hoverBackground);
+            }
+
+            table {
+                width: 100%;
+                border-collapse: collapse;
+            }
+            th, td {
+                padding: 10px;
+                text-align: left;
+                border-bottom: 1px solid var(--vscode-panel-border);
+            }
+            th { background-color: var(--vscode-editor-inactiveSelectionBackground); }
+            .empty-state {
+                text-align: center;
+                padding: 40px;
+                color: var(--vscode-descriptionForeground);
+                font-style: italic;
+            }
+        </style>
+    </head>
+    <body>
+        <h1>🔒 Active Vault Sessions</h1>
+        <p>The following secrets are currently held in memory and mapped to placeholders.</p>
+        
+        <!-- Clear Vault Button -->
+        <button id="clearBtn" class="btn-clear">Clear Vault Memory</button>
+        
+        <table>
+            <thead>
+                <tr>
+                    <th>Placeholder ID</th>
+                    <th>Masked Value</th>
+                </tr>
+            </thead>
+            <tbody id="vaultTableBody">
+                <!-- Data will be injected here via JavaScript -->
+            </tbody>
+        </table>
+
+        <script>
+            const vscode = acquireVsCodeApi();
+
+            vscode.postMessage({ command: 'requestVaultData' });
+
+            // Add click listener to the button
+            document.getElementById('clearBtn').addEventListener('click', () => {
+                vscode.postMessage({ command: 'clearVault' });
+            });
+
+            window.addEventListener('message', event => {
+                const message = event.data;
+
+                if (message.command === 'loadVaultData') {
+                    const tableBody = document.getElementById('vaultTableBody');
+                    tableBody.innerHTML = ''; 
+
+                    if (message.data.length === 0) {
+                        tableBody.innerHTML = '<tr><td colspan="2" class="empty-state">The vault is currently empty. Copy some secrets to populate this table.</td></tr>';
+                        return;
+                    }
+
+                    message.data.forEach(entry => {
+                        const row = document.createElement('tr');
+                        row.innerHTML = \`
+                            <td><code>\${entry.id}</code></td>
+                            <td><code>\${entry.secret}</code></td>
+                        \`;
+                        tableBody.appendChild(row);
+                    });
+                }
+            });
+        </script>
+    </body>
+    </html>`;
+}
