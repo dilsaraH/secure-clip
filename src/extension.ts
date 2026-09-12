@@ -5,17 +5,30 @@ const secretVault = new Map<string, string>();
 let vaultCounter = 0;
 let isModifying = false;
 
-// Known Regex Patterns
-const secretPatterns = [
+// Known Regex Patterns (Upgraded)
+type SecretPattern = { name: string; regex: RegExp; validator?: (match: string) => boolean };
+
+const secretPatterns: SecretPattern[] = [
+    //API Key Detection
     { name: 'GitHub Token', regex: /ghp_[a-zA-Z0-9]{36}/g },
     { name: 'AWS Access Key', regex: /(A3T[A-Z0-9]|AKIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA|ASIA)[A-Z0-9]{16}/g },
     { name: 'Google API Key', regex: /AIza[0-9A-Za-z\-_]{35}/g },
     { name: 'Slack Token', regex: /xox[baprs]-[0-9]{10,13}-[0-9]{10,13}-[a-zA-Z0-9]{24,34}/g },
     { name: 'Stripe API Key', regex: /(sk_live|sk_test)_[0-9a-zA-Z]{24}/g },
-    { name: 'RSA Private Key', regex: /-----BEGIN RSA PRIVATE KEY-----[\s\S]*?-----END RSA PRIVATE KEY-----/g },
-    // UPGRADED: Generic Secret
-    { name: 'Generic Secret', regex: /["']?[a-zA-Z0-9_]*(?:password|secret|api_key|access_token|token)[a-zA-Z0-9_]*["']?\s*[:=]\s*["']([^"']+)["']/gi },
-    // NEW: Standard 'sk-' tokens
+    { name: 'RSA Private Key', regex: /-----BEGIN (?:RSA|OPENSSH) PRIVATE KEY-----[\s\S]*?-----END (?:RSA|OPENSSH) PRIVATE KEY-----/g },
+    // JSON Web Tokens (JWT)
+    { name: 'JWT Token', regex: /eyJ[A-Za-z0-9\-_=]+\.[A-Za-z0-9\-_=]+\.?[A-Za-z0-9\-_.+/=]*/g },
+    // Database Connection Strings (Catches MongoDB, Postgres, MySQL credentials)
+    { name: 'Database URI', regex: /(mongodb(?:\+srv)?|postgres(?:ql)?|mysql):\/\/[a-zA-Z0-9_]+:[a-zA-Z0-9_!@#$%^&*]+@[a-zA-Z0-9_.-]+(?::[0-9]+)?\/[a-zA-Z0-9_]+/g },
+    // Generic secret Detection
+    { name: 'Generic Secret', regex: /["']?[a-zA-Z0-9_]*(?:password|secret|api_key|access_token|token)[a-zA-Z0-9_]*["']?\s*[:=]\s*["']([^"'🔒]+)["']/gi },
+    // IPv4 Addresses (Strict matching for valid 0.0.0.0 to 255.255.255.255)
+    { name: 'IP Address', regex: /\b(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\b/g },
+    // MAC Addresses (Matches 00:1A:2B:3C:4D:5E or 00-1A-2B-3C-4D-5E)
+    { name: 'MAC Address', regex: /\b(?:[0-9A-Fa-f]{2}[:-]){5}(?:[0-9A-Fa-f]{2})\b/g },
+    // Phone Number Detection
+    { name: 'Phone Number', regex: /(?:\+\d{1,3}[\s.-]?)?\(?\d{2,4}\)?[\s.-]?\d{3,4}[\s.-]?\d{4}\b/g },
+    //Sevice token detection using regex
     { name: 'Service Token (SK)', regex: /\bsk-[a-zA-Z0-9]{20,48}\b/g }
 ];
 
@@ -99,24 +112,32 @@ export function activate(context: vscode.ExtensionContext) {
         }
     });
 
-    // 2. INCOMING: Context-Aware Unmasking (Normal Paste)
+// 2. INCOMING: Context-Aware Unmasking (Normal Paste)
     let pasteMonitor = vscode.workspace.onDidChangeTextDocument(async (event) => {
         if (isModifying || event.contentChanges.length === 0) return;
 
+        const change = event.contentChanges[0];
+        if (change.text.length < 15) return; 
+
         const editor = vscode.window.activeTextEditor;
         if (!editor || event.document !== editor.document) return;
-
-        const change = event.contentChanges[0];
-        let pastedText = change.text;
         
+        let pastedText = change.text;
         const vaultIdRegex = /🔒\[VAULT_[A-Z_]+_[0-9]+\]/g;
         
         if (vaultIdRegex.test(pastedText)) {
             isModifying = true;
 
-            let restoredText = pastedText.replace(vaultIdRegex, (match) => {
-                return secretVault.get(match) || match;
-            });
+            // Recursively unpack nested vault IDs
+            let restoredText = pastedText;
+            let previousText;
+            
+            do {
+                previousText = restoredText;
+                restoredText = restoredText.replace(/🔒\[VAULT_[A-Z_]+_[0-9]+\]/g, (match) => {
+                    return secretVault.get(match) || match;
+                });
+            } while (restoredText !== previousText);
 
             const startPos = change.range.start;
             const endPos = event.document.positionAt(event.document.offsetAt(startPos) + change.text.length);
