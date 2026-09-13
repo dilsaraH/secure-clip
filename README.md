@@ -1,6 +1,6 @@
 # SecureClip - Real-Time Clipboard DLP
 
-SecureClip is a context-aware Visual Studio Code extension designed for real-time Data Loss Prevention (DLP). It prevents the accidental exposure of embedded secrets—such as API keys, database credentials, and authentication tokens when developers copy code and paste it into external, untrusted applications like browser-based AI assistants.
+SecureClip is a context-aware Visual Studio Code extension designed for real-time Data Loss Prevention (DLP). It prevents the accidental exposure of embedded secrets such as API keys, database credentials, and authentication tokens when developers copy code and paste it into external, untrusted applications like browser-based AI assistants.
 
 This repository represents the **Final Project Submission** for the SLIIT Information Security Project (IE3092) Created by following Students.
 <ul>
@@ -22,9 +22,8 @@ This repository represents the **Final Project Submission** for the SLIIT Inform
 * **In-Memory Secure Vault:** Secrets are mapped to placeholders in a volatile, in-memory Map. No plaintext secrets are ever written to disk.
 * **Dashboard Webview:** An interactive UI panel to audit currently masked secrets and manually clear the vault memory.
 
-## 🛠️ How to Use (Evaluation Guide)
-
-1. **Secure Copy:** Highlight any code snippet containing sensitive data. Open the Command Palette (`Ctrl+Shift+P`) and run `Secure Clip: Secure Copy`.
+## 🛠️ How to Use 
+1. **Secure Copy:** Highlight any code snippet containing sensitive data. Open the Command Palette (`Ctrl+Shift+P`) and run `Secure Clip: Secure Copy` or copy selected data using (`Ctrl+Shift+C`).
 2. **External Paste (Masked):** Open Notepad or a browser and paste (`Ctrl+V`). Observe that the sensitive data has been replaced with vault placeholders.
 3. **Internal Paste (Restored):** Go back to your VS Code editor, move to a new line, and paste (`Ctrl+V`). The extension will automatically intercept the placeholders and paste the original secrets.
 4. **Audit Dashboard:** Open the Command Palette and run `Secure Clip: Open Vault Dashboard` to view the interactive vault memory UI.
